@@ -7,3 +7,6 @@ base-image
 Makefile
 /manifest
 video-upscaler
+/video-upscaler-server
+/web/dist
+/web/node_modules

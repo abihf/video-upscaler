@@ -7,14 +7,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
-	"github.com/abihf/video-upscaler/internal/utils/await"
 	"github.com/abihf/video-upscaler/internal/utils/ffprog"
-	"go.temporal.io/sdk/activity"
 )
 
-func Upscale(ctx context.Context, inFile string, tmpDir string, fileInfo FileInfo) (string, error) {
+func Upscale(ctx context.Context, inFile string, tmpDir string, fileInfo FileInfo, progress *ffprog.Progress) (string, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	cacheFile := getCacheFile(tmpDir)
 	tmpOut := filepath.Join(tmpDir, "upscaled.mkv")
 
@@ -53,12 +52,13 @@ func Upscale(ctx context.Context, inFile string, tmpDir string, fileInfo FileInf
 		"-y", tmpOut)
 
 	// Create pipe between commands
-	pipe, err := vspipe.StdoutPipe()
+	reader, writer, err := os.Pipe()
 	if err != nil {
 		return "", fmt.Errorf("failed to create pipe: %w", err)
 	}
-	ffmpeg.Stdin = pipe
-	defer pipe.Close() //nolint:errcheck
+	defer reader.Close()
+	defer writer.Close()
+	ffmpeg.Stdin, vspipe.Stdout = reader, writer
 
 	ffLog, err := os.OpenFile(filepath.Join(tmpDir, "ffmpeg.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
@@ -67,48 +67,42 @@ func Upscale(ctx context.Context, inFile string, tmpDir string, fileInfo FileInf
 	defer ffLog.Close() //nolint:errcheck
 	ffmpeg.Stdout = ffLog
 	ffmpeg.Stderr = ffLog
+	vspipe.Stderr = ffLog
 	if _, err := fmt.Fprintf(ffLog, "Running command: %s\n", ffmpeg.String()); err != nil {
 		return "", fmt.Errorf("failed to write ffmpeg log header: %w", err)
 	}
 	defer fmt.Fprintf(ffLog, "\n-----------------------------\n") //nolint:errcheck
 
-	ticker := time.NewTicker(10 * time.Second)
-	defer ticker.Stop()
-	progress := ffprog.Start()
 	ffmpeg.ExtraFiles = append(ffmpeg.ExtraFiles, progress.Writer)
-	defer progress.Close()
-
-	doneCh := make(chan struct{}, 1)
-	defer close(doneCh)
-
-	go func() {
-		for {
-			select {
-			case <-doneCh:
-				return
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				activity.RecordHeartbeat(ctx, progress.String())
-
-			case <-activity.GetWorkerStopChannel(ctx):
-				if vspipe.Process != nil && vspipe.ProcessState == nil {
-					_ = vspipe.Process.Kill()
-				}
-				if ffmpeg.Process != nil && ffmpeg.ProcessState == nil {
-					_ = ffmpeg.Process.Kill()
-				}
+	prepareCommand(vspipe)
+	prepareCommand(ffmpeg)
+	defer pinSpawner()()
+	if err := vspipe.Start(); err != nil {
+		return "", err
+	}
+	if err := ffmpeg.Start(); err != nil {
+		cancel()
+		_ = vspipe.Wait()
+		return "", err
+	}
+	_ = reader.Close()
+	_ = writer.Close()
+	results := make(chan error, 2)
+	for _, cmd := range []*exec.Cmd{vspipe, ffmpeg} {
+		go func() {
+			err := cmd.Wait()
+			if err != nil {
+				err = fmt.Errorf("%s: %w", cmd.Path, err)
 			}
+			results <- err
+		}()
+	}
+	for range 2 {
+		if waitErr := <-results; err == nil && waitErr != nil {
+			err = waitErr
+			cancel()
 		}
-	}()
-
-	err = await.All(func(cmd *exec.Cmd) error {
-		err := cmd.Run()
-		if err != nil {
-			return fmt.Errorf("%s error: %w", cmd.Path, err)
-		}
-		return nil
-	}, vspipe, ffmpeg)
+	}
 	if err != nil {
 		return "", err
 	}

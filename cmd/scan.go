@@ -11,7 +11,7 @@ import (
 // scanCmd represents the scan command
 var scanCmd = &cobra.Command{
 	Use:   "scan directory",
-	Short: "A brief description of your command",
+	Short: "Queue unmatched 1080p episodes in a directory tree",
 
 	Args: cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
 	RunE: func(cmd *cobra.Command, args []string) error {

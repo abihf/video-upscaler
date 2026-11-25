@@ -4,25 +4,17 @@ Guidance for future AI/code agents working in this repository.
 
 ## Project summary
 
-- `video-upscaler` is a Go CLI + Temporal worker for anime/video upscaling (1080p ➜ 2160p).
+- `video-upscaler` is the HTTP CLI for anime/video upscaling (1080p ➜ 2160p).
 - Queue commands:
   - `video-upscaler add ...` for single files
   - `video-upscaler scan ...` for recursive library enqueue
-- Worker command:
-  - `video-upscaler worker`
+- Outputs are siblings derived by replacing the first basename `1080p` with `2160p`. There is no output override. `--force` updates priority on queued jobs only.
+- `video-upscaler remove-upscaled <2160p-file> --yes` uses Basic admin with `UPSCALER_DASHBOARD_PASSWORD` and requires the exact regular 1080p sibling.
+- `video-upscaler-server` serves the Basic-auth dashboard and uses a separate enqueue bearer key. It owns the locked SQLite database and runs one job at a time.
 
 ## Processing workflow
 
-The `Upscale` Temporal workflow runs activities in this order:
-
-1. `Prepare`
-2. `Info`
-3. `Upscale`
-4. `Merge`
-5. `MoveFile`
-6. `Delete`
-
-Queue and namespace are both `upscaler`.
+The worker gets per-attempt scratch, probes, encodes and muxes, then hard-links the staged MKV to publish without overwrite. The durable cancel and publication flags gate that boundary. Recovery compares staging and destination inodes. Never run legacy Temporal and SQLite workers against the same library.
 
 ## VapourSynth script
 
@@ -45,6 +37,9 @@ From repository root:
 ```bash
 go test ./...
 go build ./...
+npm --prefix web ci
+npm --prefix web run build
+go build -tags release ./cmd/video-upscaler-server
 ```
 
 ## Base image stack

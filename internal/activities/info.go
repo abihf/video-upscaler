@@ -4,11 +4,8 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	"io"
 	"os/exec"
 	"strings"
-
-	"go.temporal.io/sdk/activity"
 )
 
 /*
@@ -36,49 +33,22 @@ func Info(ctx context.Context, inFile, tmpDir string) (FileInfo, error) {
 	cacheFile := getCacheFile(tmpDir)
 
 	// Create vspipe command
-	vspipe := exec.Command("vspipe", "-i",
+	vspipe := exec.CommandContext(ctx, "vspipe", "-i",
 		"-a", fmt.Sprintf("in=%s", inFile), "-a", fmt.Sprintf("cache=%s", cacheFile),
 		"/upscale/script.py")
 
-	stdout, err := vspipe.StdoutPipe()
+	prepareCommand(vspipe)
+	defer pinSpawner()()
+	stdout, err := vspipe.Output()
 	if err != nil {
-		return nil, fmt.Errorf("failed to create stdout pipe: %w", err)
+		return nil, fmt.Errorf("failed to probe with vspipe: %w", err)
 	}
-	defer stdout.Close() //nolint:errcheck
-
 	result := make(FileInfo, 14)
-	go func() {
-		br := bufio.NewScanner(stdout)
-		for br.Scan() {
-			line := br.Text()
-			splitted := strings.SplitN(line, ":", 2)
-			if len(splitted) == 2 {
-				key := strings.TrimSpace(splitted[0])
-				value := strings.TrimSpace(splitted[1])
-				result[key] = value
-			}
+	br := bufio.NewScanner(strings.NewReader(string(stdout)))
+	for br.Scan() {
+		if key, value, ok := strings.Cut(br.Text(), ":"); ok {
+			result[strings.TrimSpace(key)] = strings.TrimSpace(value)
 		}
-		_ = br.Err()
-	}()
-
-	stderr, err := vspipe.StderrPipe()
-	if err != nil {
-		return nil, fmt.Errorf("failed to create stderr pipe: %w", err)
 	}
-	defer stderr.Close() //nolint:errcheck
-	errBuff := &strings.Builder{}
-	go func() {
-		scanner := bufio.NewScanner(io.TeeReader(stderr, errBuff))
-		for scanner.Scan() {
-			line := strings.TrimSpace(scanner.Text())
-			activity.RecordHeartbeat(ctx, line)
-		}
-		_ = scanner.Err()
-	}()
-
-	err = vspipe.Run()
-	if err != nil {
-		return nil, fmt.Errorf("failed to run vspipe: %w\n%s", err, errBuff.String())
-	}
-	return result, nil
+	return result, br.Err()
 }

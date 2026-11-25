@@ -1,18 +1,19 @@
 # video-upscaler
 
-`video-upscaler` is a Go CLI and Temporal worker for queueing and processing anime/video upscaling jobs (1080p ➜ 2160p).
+`video-upscaler` is the HTTP client CLI. `video-upscaler-server` runs the dashboard, persists jobs in SQLite, and processes one 1080p-to-2160p upscale at a time.
 
 ## Commands
 
 ### Queue a single file
 
 ```bash
-video-upscaler add [-p priority] [-f] input-file.mkv [output-file.mkv]
+video-upscaler add [-p priority] [-f] input-file.mkv
 ```
 
 - `-p, --priority`: `default`, `high`, or `low`
-- `-f, --force`: terminate an existing workflow with the same output target before re-adding
-- If `output-file.mkv` is omitted, the tool replaces the first `1080p` in the input filename with `2160p`
+- `-f, --force`: update the priority of an existing **queued** job without changing its ID or queue age. It cannot replace a running job or overwrite a file.
+- The destination is the sibling whose basename replaces the first `1080p` with `2160p`. Custom output paths are not supported.
+- Both absolute and working-directory-relative inputs are mapped under the client's `UPSCALER_MEDIA_ROOT`.
 
 ### Queue files recursively from a directory
 
@@ -22,25 +23,25 @@ video-upscaler scan /path/to/library
 
 The scanner looks for `.mkv` files containing `SxxEyy` in the filename, then enqueues an upscale job when it finds a `1080p` episode without a matching `2160p` file.
 
-### Run worker
+### Remove a 2160p copy
 
 ```bash
-video-upscaler worker
+video-upscaler remove-upscaled /path/to/Show.S01E01.2160p.mkv --yes
 ```
 
-The worker consumes jobs from the Temporal task queue `upscaler`.
+Removal is permanent. The server requires the exact regular `Show.S01E01.1080p.mkv` sibling; another release with the same episode number does not count. The target cannot have an active job. The source and job history are not removed. Set `UPSCALER_DASHBOARD_PASSWORD` for this command; the enqueue key does not authorize removal.
+
+### Run the server
+
+```bash
+video-upscaler-server [--temp-dir /path/to/scratch]
+```
+
+Open the server URL in a browser and sign in as `admin` using `UPSCALER_DASHBOARD_PASSWORD`. The release dashboard lets you browse media, enqueue files, view progress and history, and cancel jobs. Cancellation is no longer accepted once publication begins.
 
 ## Workflow
 
-1. `video-upscaler add` (single file) or `video-upscaler scan` (library recursion) enqueues Temporal workflow `Upscale`.
-2. The worker executes activities in order:
-   - `Prepare`: create a per-workflow temp directory
-   - `Info`: collect source media metadata
-   - `Upscale`: run VapourSynth (`vspipe`) + encode with `ffmpeg`
-   - `Merge`: mux upscaled video with original non-video streams via `mkvmerge`
-   - `MoveFile`: move final MKV to target output path
-   - `Delete`: cleanup temporary upscaled intermediate
-3. The queue name is `upscaler` and namespace is `upscaler`.
+The worker probes the source, runs VapourSynth (`vspipe`) and FFmpeg, and muxes the upscaled video with the original non-video streams using `mkvmerge`. The staged mux is hard-linked to the destination without overwriting existing media. The media filesystem must support hard links. Probe, encode and mux failures retry once after ten seconds; cancellation does not retry.
 
 ## VapourSynth `script.py`
 
@@ -67,25 +68,47 @@ Environment variables used by `script.py`:
 
 ## Configuration
 
-- `TEMPORAL_ADDRESS` (default: `localhost:7233`)
-  - Temporal frontend endpoint used by both CLI commands and worker
-- Temporal namespace is fixed to `upscaler`
+| Variable | Used by | Default or requirement |
+| --- | --- | --- |
+| `UPSCALER_MEDIA_ROOT` | Server and CLI | Required; root of the library as seen by each process |
+| `UPSCALER_DASHBOARD_PASSWORD` | Server, `remove-upscaled` | Required; Basic username is `admin` |
+| `UPSCALER_API_KEY` | Server, `add`, `scan` | Required; must differ from dashboard password |
+| `UPSCALER_URL` | CLI | `http://127.0.0.1:8080` |
+| `UPSCALER_LISTEN_ADDR` | Server | `127.0.0.1:8080` |
+| `UPSCALER_STATE_DIR` | Server | `/var/lib/video-upscaler` |
+| `TEMP_DIR` | Server | `/var/cache/upscalers`; `--temp-dir` overrides |
+
+Automation can `POST /api/v1/jobs` with `Authorization: Bearer …` and JSON such as `{"path":"shows/Episode.1080p.mkv","priority":"high","force":false}`. Paths are relative to the server's media root. Keep the server private and use HTTPS outside loopback.
+
+Keep state and scratch on writable volumes outside the media root. Run only one server per library, with SQLite on local storage. The server holds an advisory lock on `jobs.sqlite.lock`; do not remove it or open the DB with external tools while the server is running. Linux kills the direct media tools if the server dies abruptly. A hard stop may leave job-owned scratch for manual cleanup; a graceful stop reaps the tools and removes that scratch. Leave recorded staging files in place for publication recovery. Restrict library writes to trusted users; encoder tools reopen paths outside Go's rooted file APIs.
 
 ## Build and test
 
 From repository root:
 
 ```bash
-go test ./...
+CGO_ENABLED=0 go test ./...
+go test -race ./...
 go build ./...
+npm --prefix web ci
+npm --prefix web run build
+CGO_ENABLED=0 go build -tags release ./cmd/video-upscaler-server
 ```
+
+For development, run the untagged server and `npm --prefix web run dev`; Vite proxies the dashboard API to `127.0.0.1:8080`. Untagged builds only listen on loopback, do not serve assets, and do not require a dashboard password. Keep Vite on loopback too. The automation API still requires a key and is disabled if no key is set. Release builds require both credentials.
 
 ## Container image
 
 The repository Dockerfile supports:
 
 - `cli` image target for command execution
-- `worker` image target (default runtime command: `video-upscaler worker`)
+- `worker` image target (runs `video-upscaler-server` with embedded dashboard assets)
+
+The `manifest/` example uses a local-path PVC, a private Service and a `video-upscaler-credentials` Secret containing `UPSCALER_DASHBOARD_PASSWORD` and `UPSCALER_API_KEY`. It always resolves `latest` on pod startup instead of using a cached legacy image. In production, pin the image to a verified migration release digest. Give UID/GID `1000:1000` write access to state, scratch and output directories. Configure GPU access for your cluster.
+
+### Cutover from Temporal
+
+Stop old producers, then let active Temporal encodes finish or stop them before starting the new server. Never run both workers against the same library. Start with an empty state directory and leave existing media in place; Temporal jobs and history are not imported.
 
 ## Base image software (`base-image/Dockerfile`)
 

@@ -8,8 +8,7 @@ import (
 	"path/filepath"
 )
 
-func Merge(ctx context.Context, orig, video, tmpDir string) (string, error) {
-	outFile := filepath.Join(tmpDir, "merged.mkv")
+func Merge(ctx context.Context, orig, video, tmpDir, outFile string) error {
 	args := []string{
 		"-o", outFile,
 		"--clusters-in-meta-seek",
@@ -22,18 +21,17 @@ func Merge(ctx context.Context, orig, video, tmpDir string) (string, error) {
 		orig,
 	}
 	mkvmerge := exec.CommandContext(ctx, "mkvmerge", args...)
+	prepareCommand(mkvmerge)
 
 	logFilePath := filepath.Join(tmpDir, "mkvmerge.log")
 	logFile, err := os.OpenFile(logFilePath, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0644)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer logFile.Close()                                             //nolint:errcheck
 	defer fmt.Fprint(logFile, "\n------------------------------\n\n") //nolint:errcheck
 	mkvmerge.Stdout = logFile
 	mkvmerge.Stderr = logFile
-	if err := mkvmerge.Run(); err != nil {
-		return "", err
-	}
-	return outFile, nil
+	defer pinSpawner()()
+	return mkvmerge.Run()
 }

@@ -3,6 +3,9 @@ kind: Deployment
 metadata:
   name: video-upscaler-worker
 spec:
+  replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: video-upscaler
@@ -13,10 +16,14 @@ spec:
         app: video-upscaler
         role: worker
     spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
       containers:
         - name: worker
           image: docker.io/abihf/video-upscaler:latest
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: Always
           resources:
             requests:
               cpu: "1"
@@ -25,13 +32,30 @@ spec:
               memory: "6G"
               cpu: "12"
           env:
-            - name: REDIS_ADDR
-              value: redis:6379
+            - name: UPSCALER_MEDIA_ROOT
+              value: /media/data
+            - name: UPSCALER_LISTEN_ADDR
+              value: 0.0.0.0:8080
+          envFrom:
+            - secretRef:
+                name: video-upscaler-credentials
+          ports:
+            - name: http
+              containerPort: 8080
           volumeMounts:
             - mountPath: /media/data
               name: media
+            - mountPath: /var/lib/video-upscaler
+              name: state
+            - mountPath: /var/cache/upscalers
+              name: scratch
       volumes:
         - name: media
           hostPath:
             path: /media/data
             type: Directory
+        - name: state
+          persistentVolumeClaim:
+            claimName: video-upscaler-state
+        - name: scratch
+          emptyDir: {}

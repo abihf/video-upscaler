@@ -8,7 +8,10 @@ import (
 )
 
 func TestProgressStringReflectsLatestParsedValues(t *testing.T) {
-	progress := Start()
+	progress, err := Start()
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		progress.Close()
 	})

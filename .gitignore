@@ -1,3 +1,6 @@
 /models
 compose.yaml
 video-upscaler
+/video-upscaler-server
+/web/dist/
+/web/node_modules/
