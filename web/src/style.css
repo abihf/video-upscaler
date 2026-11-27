@@ -27,7 +27,12 @@ ul, .crumbs { list-style: none; margin: .75rem 0; padding: 0; }
 .meta, .muted, .job-error, details { color: #bac8e1; }
 .meta, .job-error, details { margin-block: .25rem 0; font-size: .9rem; }
 .badge { background: #33486c; color: #fff; border-radius: .3rem; padding: .1rem .4rem; }
-button {
+.badge[data-status="queued"] { background: #53461e; color: #fff0b3; }
+.badge[data-status="running"] { background: #194d73; color: #dcf1ff; }
+.badge[data-status="succeeded"] { background: #185339; color: #d5ffdf; }
+.badge[data-status="failed"] { background: #702f35; color: #ffe0df; }
+.badge[data-status="cancelled"] { background: #4c405e; color: #f0e4ff; }
+button, .nav-link {
   font: inherit;
   color: inherit;
   background: #25334c;
@@ -37,9 +42,10 @@ button {
   cursor: pointer;
   text-align: start;
 }
-button:hover:not(:disabled) { background: #33486c; }
-button[aria-current] { color: #111725; background: #abc8ff; border-color: #abc8ff; }
-button[aria-current]:hover { background: #c5d9ff; }
+.nav-link { text-decoration: none; }
+button:hover:not(:disabled), .nav-link:hover { background: #33486c; }
+button[aria-current], .nav-link[aria-current] { color: #111725; background: #abc8ff; border-color: #abc8ff; }
+button[aria-current]:hover, .nav-link[aria-current]:hover { background: #c5d9ff; }
 button:disabled { opacity: .6; cursor: default; }
 :focus-visible { outline: .15rem solid #ffd797; outline-offset: .15rem; }
 a { color: #abc8ff; }

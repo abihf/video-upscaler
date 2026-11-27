@@ -1,13 +1,13 @@
 <script>
-  import { api, breadcrumbs, jobStatus, listURL, request } from './dashboard.js';
+  import { api, breadcrumbs, jobStatus, listURL, readDirectory, request, saveDirectory, viewFromHash } from './dashboard.js';
 
   const views = [['queue', 'Queue'], ['history', 'History'], ['files', 'Files']];
   const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
   const date = (seconds) => formatDate.format(seconds * 1000);
   const iso = (seconds) => new Date(seconds * 1000).toISOString();
-  let view = $state('queue');
+  let view = $state(viewFromHash(window.location.hash));
   let page = $state(1);
-  let dir = $state('.');
+  let dir = $state(readDirectory());
   let refresh = $state(0);
   let data = $state(null);
   let loadError = $state(null);
@@ -22,6 +22,20 @@
   // ponytail: the store returns up to 50 rows with no total; a full last page
   // can lead to an empty next page. Use server-side has-more metadata if added.
   const pageSize = 50;
+
+  $effect(() => { saveDirectory(undefined, dir); });
+
+  $effect(() => {
+    const onHashChange = () => {
+      const next = viewFromHash(window.location.hash);
+      if (view !== next) {
+        view = next;
+        page = 1;
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  });
 
   $effect(() => {
     const endpoint = url;
@@ -70,12 +84,6 @@
   const current = $derived(data?.endpoint === url ? data : null);
   const loading = $derived(!loadError && current?.reload !== refresh);
 
-  function select(next) {
-    if (view === next) return;
-    view = next;
-    page = 1;
-  }
-
   async function act(key, endpoint, options, message) {
     pending = key;
     notice = '';
@@ -108,9 +116,9 @@
     <h1>Video Upscaler</h1>
     <nav aria-label="Dashboard">
       {#each views as [id, label] (id)}
-        <button type="button" aria-current={view === id ? 'true' : undefined} onclick={() => select(id)}>
+        <a class="nav-link" href={`#${id}`} aria-current={view === id ? 'page' : undefined}>
           {label}
-        </button>
+        </a>
       {/each}
     </nav>
   </header>
@@ -188,7 +196,7 @@
               <div class="job">
                 <strong>{job.input}</strong>
                 <div class="meta">
-                  <span class="badge">{jobStatus(job, now)}{job.status === 'running' && current.progress?.id === job.id && current.progress.percent != null ? ` · ${current.progress.percent}%` : ''}</span>
+                  <span class="badge" data-status={job.status}>{jobStatus(job, now)}{job.status === 'running' && current.progress?.id === job.id && current.progress.percent != null ? ` · ${current.progress.percent}%` : ''}</span>
                   <span>#{job.id} · Attempt {job.attempt}</span>
                   {#if view === 'history' && job.finished}
                     <time datetime={iso(job.finished)}>Finished {date(job.finished)}</time>

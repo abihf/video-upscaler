@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { breadcrumbs, jobStatus, listURL } from './dashboard.js';
+import { breadcrumbs, jobStatus, listURL, readDirectory, saveDirectory, viewFromHash } from './dashboard.js';
+
+test('chooses a dashboard view from the URL hash', () => {
+  assert.equal(viewFromHash('#files'), 'files');
+  assert.equal(viewFromHash('#history'), 'history');
+  assert.equal(viewFromHash('#queue'), 'queue');
+  assert.equal(viewFromHash('#unknown'), 'queue');
+  assert.equal(viewFromHash(''), 'queue');
+});
+
+test('remembers the current folder and tolerates unavailable storage', () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key), setItem: (key, value) => values.set(key, value) };
+  assert.equal(readDirectory(storage), '.');
+  saveDirectory(storage, 'Shows/Season 1');
+  assert.equal(readDirectory(storage), 'Shows/Season 1');
+  const blocked = { getItem() { throw Error('blocked'); }, setItem() { throw Error('blocked'); } };
+  assert.equal(readDirectory(blocked), '.');
+  assert.doesNotThrow(() => saveDirectory(blocked, 'Shows'));
+});
 
 test('links to each folder without treating filenames as query parameters', () => {
   assert.deepEqual(breadcrumbs('.'), [{ name: 'Media root', path: '.' }]);

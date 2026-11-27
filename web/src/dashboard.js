@@ -1,5 +1,18 @@
 export const api = '/dashboard/api';
 
+export function viewFromHash(hash) {
+  const view = hash.slice(1);
+  return ['queue', 'history', 'files'].includes(view) ? view : 'queue';
+}
+
+export function readDirectory(storage) {
+  try { return (storage ?? window.localStorage).getItem('upscaler.directory') || '.'; } catch { return '.'; }
+}
+
+export function saveDirectory(storage, dir) {
+  try { (storage ?? window.localStorage).setItem('upscaler.directory', dir); } catch { /* Storage can be disabled. */ }
+}
+
 export function listURL(view, page, dir) {
   return view === 'files'
     ? `${api}/files?${new URLSearchParams({ dir })}`
