@@ -167,7 +167,7 @@ func (w *Worker) attempt(parent context.Context, job queue.Job, link func(string
 	}
 	cacheFile := filepath.Join(cacheDir, fmt.Sprintf("%s-%x", cachePrefix, sha256.Sum256([]byte(input))))
 	probeCtx, stop := context.WithTimeout(ctx, 6*time.Hour)
-	info, err := activities.Info(probeCtx, input, cacheFile)
+	info, err := activities.Info(probeCtx, input, cacheFile, scratch)
 	stop()
 	if err != nil {
 		return finish(err, true)

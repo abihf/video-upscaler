@@ -29,11 +29,18 @@ FileInfo is map describing the file. example:
 */
 type FileInfo map[string]string
 
-func Info(ctx context.Context, inFile, cacheFile string) (FileInfo, error) {
+func Info(ctx context.Context, inFile, cacheFile, tmpDir string) (FileInfo, error) {
+	log, err := openEncodeLog(tmpDir)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open ffmpeg log file: %w", err)
+	}
+	defer log.Close()
+
 	// Create vspipe command
 	vspipe := exec.CommandContext(ctx, "vspipe", "-i",
 		"-a", fmt.Sprintf("in=%s", inFile), "-a", fmt.Sprintf("cache=%s", cacheFile),
 		"/upscale/script.py")
+	vspipe.Stderr = log
 
 	prepareCommand(vspipe)
 	defer pinSpawner()()

@@ -19,7 +19,7 @@ func TestMediaProcessesDieWithServer(t *testing.T) {
 		ctx := context.Background()
 		switch os.Getenv("UPSCALER_CRASH_TEST_STAGE") {
 		case "probe":
-			_, _ = Info(ctx, "fixture.mkv", filepath.Join(scratch, "cache"))
+			_, _ = Info(ctx, "fixture.mkv", filepath.Join(scratch, "cache"), scratch)
 		case "mux":
 			_ = Merge(ctx, "fixture.mkv", "video.mkv", scratch, "output.mkv")
 		case "encode":

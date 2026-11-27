@@ -59,7 +59,7 @@ func Upscale(ctx context.Context, inFile, cacheFile, tmpDir string, fileInfo Fil
 	defer writer.Close()
 	ffmpeg.Stdin, vspipe.Stdout = reader, writer
 
-	ffLog, err := os.OpenFile(filepath.Join(tmpDir, "ffmpeg.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	ffLog, err := openEncodeLog(tmpDir)
 	if err != nil {
 		return "", fmt.Errorf("failed to create ffmpeg log file: %w", err)
 	}
