@@ -11,10 +11,9 @@ import (
 	"github.com/abihf/video-upscaler/internal/utils/ffprog"
 )
 
-func Upscale(ctx context.Context, inFile string, tmpDir string, fileInfo FileInfo, progress *ffprog.Progress) (string, error) {
+func Upscale(ctx context.Context, inFile, cacheFile, tmpDir string, fileInfo FileInfo, progress *ffprog.Progress) (string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cacheFile := getCacheFile(tmpDir)
 	tmpOut := filepath.Join(tmpDir, "upscaled.mkv")
 
 	// Create vspipe command

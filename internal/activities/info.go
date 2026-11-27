@@ -29,9 +29,7 @@ FileInfo is map describing the file. example:
 */
 type FileInfo map[string]string
 
-func Info(ctx context.Context, inFile, tmpDir string) (FileInfo, error) {
-	cacheFile := getCacheFile(tmpDir)
-
+func Info(ctx context.Context, inFile, cacheFile string) (FileInfo, error) {
 	// Create vspipe command
 	vspipe := exec.CommandContext(ctx, "vspipe", "-i",
 		"-a", fmt.Sprintf("in=%s", inFile), "-a", fmt.Sprintf("cache=%s", cacheFile),

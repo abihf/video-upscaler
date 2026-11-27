@@ -105,7 +105,12 @@ func TestAttemptWithFakeTools(t *testing.T) {
 			t.Setenv("MUX_STARTED", muxStarted)
 			const in, out = "e.1080p.mkv", "e.2160p.mkv"
 			t.Setenv("FINAL", filepath.Join(lib.Name(), out))
-			script("vspipe", `if [ "$1" = "-i" ]; then
+			cacheArgs := filepath.Join(bin, "cache-args")
+			t.Setenv("CACHE_ARGS", cacheArgs)
+			script("vspipe", `for arg do
+  case "$arg" in cache=*) printf '%s\n' "$arg" >> "$CACHE_ARGS";; esac
+done
+if [ "$1" = "-i" ]; then
   if [ -e "$PROBE_COUNT" ]; then
     [ "$MODE" != retry-exhausted ] || exit 1
   else
@@ -150,13 +155,21 @@ fi`)
 					_, muxErr := os.Stat(muxStarted)
 					if scenario == "cancel" && p != nil && p.FPS == "30" && p.Time == "00:00:01.000000" ||
 						scenario == "shutdown" && muxErr == nil {
+						if scenario == "shutdown" {
+							args, err := os.ReadFile(cacheArgs)
+							lines := strings.Split(strings.TrimSpace(string(args)), "\n")
+							if err != nil || len(lines) != 2 || lines[0] != lines[1] ||
+								!strings.HasPrefix(lines[0], "cache="+filepath.Join(scratch, "bestsource-cache", in+"-")) {
+								t.Errorf("probe and encode must share the persistent cache: %q (%v)", args, err)
+							}
+						}
 						if scenario == "cancel" {
 							b, err := json.Marshal(p)
 							if err != nil || !strings.Contains(string(b), `"percent":42`) {
 								t.Errorf("running progress: %s (%v)", b, err)
 							}
-							dirs, err := os.ReadDir(scratch)
-							if err != nil || len(dirs) != 1 || !dirs[0].IsDir() || !strings.HasPrefix(dirs[0].Name(), out+"-") {
+							dirs, err := filepath.Glob(filepath.Join(scratch, out+"-*"))
+							if err != nil || len(dirs) != 1 {
 								t.Errorf("expected scratch directory named %s-<suffix>, got %v (%v)", out, dirs, err)
 							}
 						}
@@ -235,6 +248,12 @@ fi`)
 					t.Fatalf("not the second attempt: %+v", again)
 				}
 				must(w.run(ctx, again))
+				args, err := os.ReadFile(cacheArgs)
+				must(err)
+				lines := strings.Split(strings.TrimSpace(string(args)), "\n")
+				if len(lines) < 2 || lines[0] != lines[1] {
+					t.Errorf("retry changed the cache argument: %q", args)
+				}
 				if scenario == "retry-success" {
 					want = "succeeded"
 				}
@@ -264,7 +283,7 @@ fi`)
 					t.Fatalf("output %q, want %q", content, want)
 				}
 			}
-			left, err := os.ReadDir(scratch)
+			left, err := filepath.Glob(filepath.Join(scratch, out+"-*"))
 			must(err)
 			if len(left) != 0 && scenario != "link-unknown" {
 				t.Fatalf("scratch not cleaned: %v", left)

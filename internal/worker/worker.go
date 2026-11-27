@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -155,8 +156,18 @@ func (w *Worker) attempt(parent context.Context, job queue.Job, link func(string
 		return finish(err, false)
 	}
 	input := filepath.Join(w.lib.Name(), job.Input)
+	cacheDir := filepath.Join(w.temp, "bestsource-cache")
+	if err := os.MkdirAll(cacheDir, 0700); err != nil {
+		return finish(err, false)
+	}
+	cachePrefix := filepath.Base(input)
+	if len(cachePrefix) > 160 {
+		// Leave room for the hash and the suffix BestSource appends.
+		cachePrefix = strings.ToValidUTF8(cachePrefix[:160], "")
+	}
+	cacheFile := filepath.Join(cacheDir, fmt.Sprintf("%s-%x", cachePrefix, sha256.Sum256([]byte(input))))
 	probeCtx, stop := context.WithTimeout(ctx, 6*time.Hour)
-	info, err := activities.Info(probeCtx, input, scratch)
+	info, err := activities.Info(probeCtx, input, cacheFile)
 	stop()
 	if err != nil {
 		return finish(err, true)
@@ -175,7 +186,7 @@ func (w *Worker) attempt(parent context.Context, job queue.Job, link func(string
 	w.totalFrames = totalFrames
 	w.mu.Unlock()
 	encodeCtx, stop := context.WithTimeout(ctx, 6*time.Hour)
-	video, err := activities.Upscale(encodeCtx, input, scratch, info, progress)
+	video, err := activities.Upscale(encodeCtx, input, cacheFile, scratch, info, progress)
 	stop()
 	if err != nil {
 		return finish(err, true)

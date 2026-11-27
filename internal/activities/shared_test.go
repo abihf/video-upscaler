@@ -19,7 +19,7 @@ func TestMediaProcessesDieWithServer(t *testing.T) {
 		ctx := context.Background()
 		switch os.Getenv("UPSCALER_CRASH_TEST_STAGE") {
 		case "probe":
-			_, _ = Info(ctx, "fixture.mkv", scratch)
+			_, _ = Info(ctx, "fixture.mkv", filepath.Join(scratch, "cache"))
 		case "mux":
 			_ = Merge(ctx, "fixture.mkv", "video.mkv", scratch, "output.mkv")
 		case "encode":
@@ -28,7 +28,7 @@ func TestMediaProcessesDieWithServer(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer progress.Close()
-			_, _ = Upscale(ctx, "fixture.mkv", scratch, nil, progress)
+			_, _ = Upscale(ctx, "fixture.mkv", filepath.Join(scratch, "cache"), scratch, nil, progress)
 		}
 		return
 	}
