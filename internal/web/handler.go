@@ -27,6 +27,8 @@ type server struct {
 	changes sync.Mutex // serialize enqueue and removal
 }
 
+const normalPriority = 3
+
 func New(store *queue.Store, lib *media.Library, w *worker.Worker, password, apiKey string, assets fs.FS) (http.Handler, error) {
 	passDigest, keyDigest := sha256.Sum256([]byte(password)), sha256.Sum256([]byte(apiKey))
 	if strings.TrimSpace(password) == "" || strings.TrimSpace(apiKey) == "" || subtle.ConstantTimeCompare(passDigest[:], keyDigest[:]) == 1 {
@@ -75,15 +77,19 @@ func newHandler(store *queue.Store, lib *media.Library, w *worker.Worker, passwo
 	mux := http.NewServeMux()
 	mux.Handle("/dashboard/api/", basic(http.NewCrossOriginProtection().Handler(dashboard)))
 	if strings.TrimSpace(apiKey) != "" {
-		mux.HandleFunc("POST /api/v1/jobs", func(w http.ResponseWriter, r *http.Request) {
-			scheme, key, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-			if !ok || !strings.EqualFold(scheme, "Bearer") || !equalDigest(key, keyDigest) {
-				w.Header().Set("WWW-Authenticate", "Bearer")
-				failure(w, 401, "authentication required")
-				return
+		bearer := func(next http.HandlerFunc) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) {
+				scheme, key, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+				if !ok || !strings.EqualFold(scheme, "Bearer") || !equalDigest(key, keyDigest) {
+					w.Header().Set("WWW-Authenticate", "Bearer")
+					failure(w, 401, "authentication required")
+					return
+				}
+				next(w, r)
 			}
-			s.enqueue(w, r)
-		})
+		}
+		mux.HandleFunc("POST /api/v1/jobs", bearer(s.enqueue))
+		mux.HandleFunc("POST /api/v1/webhooks/sonarr", bearer(s.sonarrWebhook))
 	}
 	if assets != nil {
 		mux.Handle("/", basic(http.FileServerFS(assets)))
@@ -144,7 +150,7 @@ func (s *server) enqueue(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	priority, ok := map[string]int{"high": 1, "default": 3, "scan": 4, "low": 5}[body.Priority]
+	priority, ok := map[string]int{"high": 1, "default": normalPriority, "scan": 4, "low": 5}[body.Priority]
 	if !ok || body.Path == "" {
 		failure(w, 400, "valid path and priority required")
 		return
@@ -161,6 +167,10 @@ func (s *server) enqueue(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
+	queued(w, id)
+}
+
+func queued(w http.ResponseWriter, id int64) {
 	jsonResponse(w, 202, struct {
 		ID     int64  `json:"id"`
 		Status string `json:"status"`

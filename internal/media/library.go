@@ -55,7 +55,8 @@ func (l *Library) visible(path string) (fs.FileInfo, error) {
 	}
 	var info fs.FileInfo
 	prefix := ""
-	for _, part := range strings.Split(path, "/") {
+	parts := strings.Split(path, "/")
+	for i, part := range parts {
 		if strings.HasPrefix(part, ".") {
 			return nil, ErrInvalid
 		}
@@ -65,7 +66,7 @@ func (l *Library) visible(path string) (fs.FileInfo, error) {
 		if err != nil {
 			return nil, err
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
+		if info.Mode()&os.ModeSymlink != 0 || (i < len(parts)-1 && !info.IsDir()) {
 			return nil, ErrInvalid
 		}
 	}
@@ -116,6 +117,25 @@ func (l *Library) destination(path string, entries []fs.DirEntry) (string, error
 
 func (l *Library) EnqueuePath(path string) (string, error) {
 	return l.destination(path, nil)
+}
+
+// UpscaleMarked checks the ancestors of a validated library-relative source.
+func (l *Library) UpscaleMarked(path string) (bool, error) {
+	if !fs.ValidPath(path) {
+		return false, ErrInvalid
+	}
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		info, err := l.Lstat(filepath.Join(dir, ".upscale"))
+		if err == nil && info.Mode().IsRegular() {
+			return true, nil
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
+		if dir == "." {
+			return false, nil
+		}
+	}
 }
 
 func (l *Library) List(dir string) ([]Entry, error) {

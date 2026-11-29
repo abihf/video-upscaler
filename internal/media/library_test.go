@@ -7,6 +7,62 @@ import (
 	"testing"
 )
 
+func TestUpscaleMarked(t *testing.T) {
+	for _, tc := range []struct {
+		name, dir, kind string
+		want            bool
+	}{
+		{"same folder", "media/Show/Season", "file", true},
+		{"show folder", "media/Show", "file", true},
+		{"library root", "media", "file", true},
+		{"no marker", "", "", false},
+		{"above root", ".", "file", false},
+		{"sibling folder", "media/Other", "file", false},
+		{"directory marker", "media/Show", "directory", false},
+		{"symlink marker", "media/Show", "symlink", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parent := t.TempDir()
+			root := filepath.Join(parent, "media")
+			if err := os.MkdirAll(filepath.Join(root, "Show", "Season"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if tc.dir != "" {
+				dir := filepath.Join(parent, tc.dir)
+				if err := os.MkdirAll(dir, 0700); err != nil {
+					t.Fatal(err)
+				}
+				marker := filepath.Join(dir, ".upscale")
+				var err error
+				switch tc.kind {
+				case "file":
+					err = os.WriteFile(marker, nil, 0600)
+				case "directory":
+					err = os.Mkdir(marker, 0700)
+				case "symlink":
+					target := filepath.Join(dir, "real-marker")
+					if err := os.WriteFile(target, nil, 0600); err != nil {
+						t.Fatal(err)
+					}
+					err = os.Symlink(target, marker)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			lib, err := Open(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lib.Close()
+			got, err := lib.UpscaleMarked("Show/Season/Show.1080p.mkv")
+			if err != nil || got != tc.want {
+				t.Fatalf("UpscaleMarked = %v, %v; want %v, nil", got, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestRemovalRequiresExactSource(t *testing.T) {
 	dir := t.TempDir()
 	lib, err := Open(dir)

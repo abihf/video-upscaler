@@ -80,6 +80,20 @@ Environment variables used by `script.py`:
 
 Automation can `POST /api/v1/jobs` with `Authorization: Bearer …` and JSON such as `{"path":"shows/Episode.1080p.mkv","priority":"high","force":false}`. Paths are relative to the server's media root. Keep the server private and use HTTPS outside loopback.
 
+### Sonarr webhook
+
+In Sonarr, add a **Webhook** under **Settings → Connect**:
+
+- Set the method to **POST** and the URL to `https://<upscaler-host>/api/v1/webhooks/sonarr`.
+- Add the custom header `Authorization: Bearer <UPSCALER_API_KEY>` using the upscaler's key. Leave the username and password blank.
+- Enable **On Import** and **On Upgrade**. Leave **On Import Complete** disabled. The **Test** button checks the connection without adding a job.
+
+Sonarr and the upscaler must see imported files at the same absolute path under `UPSCALER_MEDIA_ROOT`. For example, `touch '/media/data/shows/My Show/.upscale'` opts in that show and its season folders. A marker at the media root opts in the whole library.
+
+The webhook queues imports at normal priority when Sonarr reports 1920×1080 video dimensions and the installed filename is a `.mkv` containing `1080p`. Duplicate notifications and episodes that already have a `2160p` copy are skipped. Manual queueing and scanning do not require a marker.
+
+### Storage
+
 Keep state and scratch on writable volumes outside the media root. Run only one server per library, with SQLite on local storage. The server holds an advisory lock on `jobs.sqlite.lock`; do not remove it or open the DB with external tools while the server is running. Linux kills the direct media tools if the server dies abruptly. A hard stop may leave job-owned scratch for manual cleanup; a graceful stop reaps the tools and removes that scratch. Leave recorded staging files in place for publication recovery. Restrict library writes to trusted users; encoder tools reopen paths outside Go's rooted file APIs.
 
 ## Build and test
