@@ -49,6 +49,24 @@ button[aria-current]:hover, .nav-link[aria-current]:hover { background: #c5d9ff;
 button:disabled { opacity: .6; cursor: default; }
 :focus-visible { outline: .15rem solid #ffd797; outline-offset: .15rem; }
 a { color: #abc8ff; }
+.file-filter {
+  margin-left: auto;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+  background: #25334c;
+  border: 1px solid #64789e;
+  border-radius: .35rem;
+  padding: .35rem .65rem;
+}
+.crumbs button, .crumbs button:hover:not(:disabled) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #abc8ff;
+  text-decoration: underline;
+}
 .pagination { justify-content: center; }
 [role="alert"] { color: #ffbcb1; }
 [role="status"]:not(:empty) { margin-block: .5rem; }
@@ -75,7 +93,10 @@ section { overflow-wrap: anywhere; }
   border: 0;
   border-radius: 0;
   background: transparent;
+  color: inherit;
+  text-decoration: none;
 }
+.folder-link:hover { background: #33486c; }
 .folder-link:focus-visible { outline-offset: -.2rem; }
 .folder-link svg:first-child { color: #abc8ff; }
 .folder-link svg:last-child { color: #bac8e1; }

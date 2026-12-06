@@ -1,5 +1,5 @@
 <script>
-  import { api, breadcrumbs, jobStatus, listURL, readDirectory, request, saveDirectory, viewFromHash } from './dashboard.js';
+  import { api, breadcrumbs, directoryFromHash, filesHash, filterFiles, jobStatus, listURL, readDirectory, request, saveDirectory, viewFromHash } from './dashboard.js';
 
   const views = [['queue', 'Queue'], ['history', 'History'], ['files', 'Files']];
   const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
@@ -8,7 +8,10 @@
   const wholeSeconds = (time) => (time ?? '').replace(/[.,]\d+$/, '');
   let view = $state(viewFromHash(window.location.hash));
   let page = $state(1);
-  let dir = $state(readDirectory());
+  let dir = $state(directoryFromHash(window.location.hash, readDirectory()));
+  let search = $state('');
+  let filter = $state('');
+  let filterTimer;
   let refresh = $state(0);
   let data = $state(null);
   let loadError = $state(null);
@@ -25,10 +28,23 @@
   const pageSize = 50;
 
   $effect(() => { saveDirectory(undefined, dir); });
+  $effect(() => {
+    dir;
+    clearTimeout(filterTimer);
+    search = filter = '';
+    return () => clearTimeout(filterTimer);
+  });
+
+  function searchFiles(event) {
+    search = event.currentTarget.value;
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(() => filter = search, 250);
+  }
 
   $effect(() => {
     const onHashChange = () => {
       const next = viewFromHash(window.location.hash);
+      if (next === 'files') dir = directoryFromHash(window.location.hash, dir);
       if (view !== next) {
         view = next;
         page = 1;
@@ -131,6 +147,9 @@
   <section aria-labelledby="view-title">
     <div class="heading">
       <h2 id="view-title">{title}</h2>
+      {#if view === 'files'}
+        <input class="file-filter" type="search" aria-label="Filter current folder" value={search} oninput={searchFiles} placeholder="Search files and folders" />
+      {/if}
       <button type="button" onclick={() => refresh++} disabled={loading}>Refresh</button>
     </div>
 
@@ -142,7 +161,7 @@
               {#if i === crumbs.length - 1}
                 <span aria-current="location">{crumb.name}</span>
               {:else}
-                <button type="button" onclick={() => dir = crumb.path}>{crumb.name}</button>
+                <a href={filesHash(crumb.path)}>{crumb.name}</a>
               {/if}
             </li>
           {/each}
@@ -167,10 +186,10 @@
     {#if current && loadError?.status !== 401}
       {#if view === 'files'}
         <ul class="file-list">
-          {#each current.files ?? [] as entry (entry.path)}
+          {#each filterFiles(current.files ?? [], filter) as entry (entry.path)}
             <li class="file-row">
               {#if entry.dir}
-                <button class="folder-link" type="button" onclick={() => dir = entry.path}>
+                <a class="folder-link" href={filesHash(entry.path)}>
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
                     <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
                   </svg>
@@ -178,7 +197,7 @@
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="m9 6 6 6-6 6"/>
                   </svg>
-                </button>
+                </a>
               {:else}
                 <span class="file-name">{entry.name}</span>
                 {#if entry.state === 'upscaled'}
@@ -191,15 +210,16 @@
               {/if}
             </li>
           {:else}
-            <li class="file-row muted">No media in this folder.</li>
+            <li class="file-row muted">{filter.trim() ? 'No matching files or folders.' : 'No media in this folder.'}</li>
           {/each}
         </ul>
       {:else}
         <ul>
           {#each current.jobs ?? [] as job (job.id)}
+            {@const folder = job.input.substring(0, job.input.lastIndexOf('/'))}
             <li class="row">
               <div class="job">
-                <strong>{job.input}</strong>
+                <strong>{#if folder}<a href={filesHash(folder)}>{folder}</a>{job.input.slice(folder.length)}{:else}{job.input}{/if}</strong>
                 <div class="meta">
                   <span class="badge" data-status={job.status}>{jobStatus(job, now)}{job.status === 'running' && current.progress?.id === job.id && current.progress.percent != null ? ` · ${current.progress.percent}%` : ''}</span>
                   <span>#{job.id} · Attempt {job.attempt}</span>

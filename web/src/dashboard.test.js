@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { breadcrumbs, jobStatus, listURL, readDirectory, saveDirectory, viewFromHash } from './dashboard.js';
+import { breadcrumbs, directoryFromHash, filesHash, filterFiles, jobStatus, listURL, readDirectory, saveDirectory, viewFromHash } from './dashboard.js';
+
+test('routes folder paths with special characters', () => {
+  assert.equal(filesHash('Title/Season #1 & 2'), '#files/Title/Season%20%231%20%26%202');
+  assert.equal(directoryFromHash(filesHash('Title/Season #1 & 2')), 'Title/Season #1 & 2');
+  assert.equal(viewFromHash('#files/Title/S1'), 'files');
+  assert.equal(directoryFromHash('#files/'), '.');
+  assert.equal(directoryFromHash('#files', 'Title'), 'Title');
+  assert.equal(directoryFromHash('#files/%invalid'), '.');
+});
+
+test('fuzzy filters names in the current folder', () => {
+  const files = [{ name: 'Railgun', dir: true }, { name: 'Other.mkv' }, { name: 'Episode 01.mkv' }];
+  assert.deepEqual(filterFiles(files, ''), files);
+  assert.deepEqual(filterFiles(files, 'railgn'), [files[0]]);
+  assert.deepEqual(filterFiles(files, 'zzzzzzzz'), []);
+  const episodes = [{ name: 'abc-S01E01-1080p.mkv' }, { name: 'abc-S01E02-1080p.mkv' }, { name: 'abc-S01E03-1080p.mkv' }];
+  assert.deepEqual(filterFiles(episodes, 'e02'), [episodes[1]]);
+});
 
 test('chooses a dashboard view from the URL hash', () => {
   assert.equal(viewFromHash('#files'), 'files');

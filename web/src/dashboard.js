@@ -1,8 +1,24 @@
+import Fuse from 'fuse.js';
+
 export const api = '/dashboard/api';
 
+export function filterFiles(files, query) {
+  return query.trim() ? new Fuse(files, { keys: ['name'], ignoreLocation: true, shouldSort: false, threshold: 0.25 }).search(query.trim()).map(({ item }) => item) : files;
+}
+
 export function viewFromHash(hash) {
+  if (hash.startsWith('#files/')) return 'files';
   const view = hash.slice(1);
   return ['queue', 'history', 'files'].includes(view) ? view : 'queue';
+}
+
+export function filesHash(dir) {
+  return `#files/${dir === '.' ? '' : dir.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+export function directoryFromHash(hash, fallback = '.') {
+  if (!hash.startsWith('#files/')) return fallback;
+  try { return hash.slice(7).split('/').map(decodeURIComponent).join('/') || '.'; } catch { return '.'; }
 }
 
 export function readDirectory(storage) {
