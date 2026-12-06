@@ -49,6 +49,7 @@ func newHandler(store *queue.Store, lib *media.Library, w *worker.Worker, passwo
 	dashboard.HandleFunc("POST /dashboard/api/jobs", s.enqueue)
 	dashboard.HandleFunc("GET /dashboard/api/files", s.files)
 	dashboard.HandleFunc("POST /dashboard/api/jobs/{id}/cancel", s.cancel)
+	dashboard.HandleFunc("POST /dashboard/api/jobs/{id}/retry", s.retry)
 	dashboard.HandleFunc("POST /dashboard/api/files/remove-upscaled", s.remove)
 	basic := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -157,17 +158,46 @@ func (s *server) enqueue(w http.ResponseWriter, r *http.Request) {
 	}
 	s.changes.Lock()
 	defer s.changes.Unlock()
-	output, err := s.lib.EnqueuePath(body.Path)
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	id, err := s.store.Enqueue(body.Path, output, priority, body.Force)
+	id, err := s.enqueueLocked(body.Path, priority, body.Force)
 	if err != nil {
 		respondError(w, err)
 		return
 	}
 	queued(w, id)
+}
+
+// enqueueLocked validates the library path and enqueues it. Callers must hold s.changes.
+func (s *server) enqueueLocked(path string, priority int, force bool) (int64, error) {
+	output, err := s.lib.EnqueuePath(path)
+	if err != nil {
+		return 0, err
+	}
+	return s.store.Enqueue(path, output, priority, force)
+}
+
+func (s *server) retry(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		failure(w, 404, "job not found")
+		return
+	}
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	job, err := s.store.Get(id)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	if job.Status != "failed" && job.Status != "cancelled" {
+		respondError(w, queue.ErrConflict)
+		return
+	}
+	newID, err := s.enqueueLocked(job.Input, job.Priority, false)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	queued(w, newID)
 }
 
 func queued(w http.ResponseWriter, id int64) {

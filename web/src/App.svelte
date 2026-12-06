@@ -104,6 +104,10 @@
     act(`job:${job.id}`, `${api}/jobs/${job.id}/cancel`, {}, `Cancellation requested for job #${job.id}.`);
   }
 
+  function retry(job) {
+    act(`retry:${job.id}`, `${api}/jobs/${job.id}/retry`, {}, `Retry queued for ${job.input}.`);
+  }
+
   function enqueue(entry) {
     act(`file:${entry.path}`, `${api}/jobs`, {
       headers: { 'Content-Type': 'application/json' },
@@ -222,6 +226,10 @@
               {#if view === 'queue' && !job.cancel && !job.publishing}
                 <button type="button" aria-label={`Cancel ${job.input}`} disabled={loading || !!pending} onclick={() => cancel(job)}>
                   {pending === `job:${job.id}` ? 'Cancelling…' : 'Cancel'}
+                </button>
+              {:else if view === 'history' && (job.status === 'failed' || job.status === 'cancelled')}
+                <button type="button" aria-label={`Retry ${job.input}`} disabled={loading || !!pending} onclick={() => retry(job)}>
+                  {pending === `retry:${job.id}` ? 'Retrying…' : 'Retry'}
                 </button>
               {/if}
             </li>

@@ -1,6 +1,9 @@
 package web
 
 import (
+	"encoding/json"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -111,4 +114,158 @@ func TestHTTPAuthEligibilityAndRemoval(t *testing.T) {
 	}
 	req("GET", internal+"?view=history&page=1", "basic", "", false, 200)
 	req("GET", "/dashboard/api/files", "basic", "", false, 200)
+}
+
+func retryFixture(t *testing.T) (http.Handler, *queue.Store, *media.Library) {
+	t.Helper()
+	lib, err := media.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { lib.Close() })
+	store, err := queue.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	h, err := New(store, lib, worker.New(store, lib, t.TempDir()), "password", "api-key", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, store, lib
+}
+
+func writeLibraryFile(t *testing.T, lib *media.Library, name string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(lib.Name(), name), []byte(name), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedJob inserts a job and moves it to state: "failed" (claimed, then finished), "cancelled", or stays "queued".
+func seedJob(t *testing.T, store *queue.Store, input, state string, priority int) int64 {
+	t.Helper()
+	output, err := media.Output(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.Enqueue(input, output, priority, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch state {
+	case "failed":
+		job, err := store.Claim()
+		if err != nil || job.ID != id {
+			t.Fatalf("claimed job %d, %v; want %d", job.ID, err, id)
+		}
+		if err := store.Finish(id, "failed", "boom"); err != nil {
+			t.Fatal(err)
+		}
+	case "cancelled":
+		if err := store.Cancel(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return id
+}
+
+func postRetry(h http.Handler, id int64, auth string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", fmt.Sprintf("http://dashboard.local/dashboard/api/jobs/%d/retry", id), nil)
+	if auth == "basic" {
+		r.SetBasicAuth("admin", "password")
+	} else {
+		r.Header.Set("Authorization", "Bearer "+auth)
+	}
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, r)
+	return res
+}
+
+func TestHTTPRetryFailedAndCancelled(t *testing.T) {
+	for _, state := range []string{"failed", "cancelled"} {
+		t.Run(state, func(t *testing.T) {
+			h, store, lib := retryFixture(t)
+			input := "retry." + state + ".1080p.mkv"
+			writeLibraryFile(t, lib, input)
+			id := seedJob(t, store, input, state, 1)
+			before, err := store.Get(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res := postRetry(h, id, "api-key"); res.Code != 401 {
+				t.Fatalf("bearer retry got %d, want 401", res.Code)
+			}
+			res := postRetry(h, id, "basic")
+			if res.Code != 202 {
+				t.Fatalf("retry got %d, want 202: %s", res.Code, res.Body)
+			}
+			var got struct {
+				ID     int64  `json:"id"`
+				Status string `json:"status"`
+			}
+			if err := json.NewDecoder(res.Body).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got.ID == id || got.Status != "queued" {
+				t.Fatalf("response %+v, want a new queued job", got)
+			}
+			fresh, err := store.Get(got.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			output, err := media.Output(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fresh.Status != "queued" || fresh.Attempt != 0 || fresh.Input != input || fresh.Output != output || fresh.Priority != 1 {
+				t.Fatalf("fresh job %+v", fresh)
+			}
+			after, err := store.Get(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if after != before {
+				t.Fatalf("original job changed: before %+v, after %+v", before, after)
+			}
+		})
+	}
+}
+
+func TestHTTPRetryRejections(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, store *queue.Store, lib *media.Library) int64
+		want  int
+	}{
+		{"missing job", func(t *testing.T, store *queue.Store, lib *media.Library) int64 {
+			return 999
+		}, 404},
+		{"missing source", func(t *testing.T, store *queue.Store, lib *media.Library) int64 {
+			return seedJob(t, store, "gone.1080p.mkv", "failed", 1)
+		}, 404},
+		{"existing output", func(t *testing.T, store *queue.Store, lib *media.Library) int64 {
+			writeLibraryFile(t, lib, "out.1080p.mkv")
+			writeLibraryFile(t, lib, "out.2160p.mkv")
+			return seedJob(t, store, "out.1080p.mkv", "failed", 1)
+		}, 409},
+		{"active duplicate", func(t *testing.T, store *queue.Store, lib *media.Library) int64 {
+			writeLibraryFile(t, lib, "dup.1080p.mkv")
+			id := seedJob(t, store, "dup.1080p.mkv", "failed", 1)
+			seedJob(t, store, "dup.1080p.mkv", "queued", 3)
+			return id
+		}, 409},
+		{"queued job", func(t *testing.T, store *queue.Store, lib *media.Library) int64 {
+			writeLibraryFile(t, lib, "q.1080p.mkv")
+			return seedJob(t, store, "q.1080p.mkv", "queued", 3)
+		}, 409},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, store, lib := retryFixture(t)
+			id := tc.setup(t, store, lib)
+			if res := postRetry(h, id, "basic"); res.Code != tc.want {
+				t.Fatalf("retry got %d, want %d: %s", res.Code, tc.want, res.Body)
+			}
+		})
+	}
 }
