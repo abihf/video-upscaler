@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -39,6 +40,8 @@ type Progress struct {
 	FPS     string `json:"fps"`
 	Time    string `json:"time"`
 	Percent *int   `json:"percent,omitempty"`
+	// Remaining is HH:MM:SS, omitted when it cannot be estimated.
+	Remaining string `json:"remaining,omitempty"`
 }
 
 func New(store *queue.Store, lib *media.Library, temp string) *Worker {
@@ -59,8 +62,25 @@ func (w *Worker) Progress() *Progress {
 			percent := int(100 * float64(min(frame, w.totalFrames)) / float64(w.totalFrames))
 			p.Percent = &percent
 		}
+		if frame >= 0 && frame < w.totalFrames {
+			p.Remaining = remaining(w.totalFrames-frame, p.FPS)
+		}
 	}
 	return p
+}
+
+// remaining formats ceil(frames / fps) as HH:MM:SS, or returns "" when the rate is invalid.
+func remaining(frames int64, fps string) string {
+	rate, err := strconv.ParseFloat(fps, 64)
+	if err != nil || rate <= 0 || math.IsInf(rate, 0) || math.IsNaN(rate) {
+		return ""
+	}
+	seconds := math.Ceil(float64(frames) / rate)
+	if math.IsInf(seconds, 0) || math.IsNaN(seconds) || seconds >= 1<<63 {
+		return ""
+	}
+	s := int64(seconds)
+	return fmt.Sprintf("%02d:%02d:%02d", s/3600, s%3600/60, s%60)
 }
 
 func (w *Worker) SignalCancel(id int64) {

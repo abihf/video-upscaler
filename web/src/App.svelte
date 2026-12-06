@@ -5,6 +5,7 @@
   const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
   const date = (seconds) => formatDate.format(seconds * 1000);
   const iso = (seconds) => new Date(seconds * 1000).toISOString();
+  const wholeSeconds = (time) => (time ?? '').replace(/[.,]\d+$/, '');
   let view = $state(viewFromHash(window.location.hash));
   let page = $state(1);
   let dir = $state(readDirectory());
@@ -204,7 +205,7 @@
                     <time datetime={iso(job.due)}>Retry at {date(job.due)}</time>
                   {/if}
                   {#if job.status === 'running' && current.progress?.id === job.id}
-                    <span>{current.progress.fps || '—'} FPS · {current.progress.time || '—'} processed</span>
+                    <span>{current.progress.fps || '—'} FPS · {wholeSeconds(current.progress.time) || '—'} processed{current.progress.remaining ? ` · ~${current.progress.remaining} remaining` : ''}</span>
                   {/if}
                 </div>
                 {#if job.error}

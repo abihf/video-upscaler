@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/abihf/video-upscaler/internal/media"
 	"github.com/abihf/video-upscaler/internal/queue"
+	"github.com/abihf/video-upscaler/internal/utils/ffprog"
 )
 
 func TestRecoverPublishedAndCancelled(t *testing.T) {
@@ -165,7 +167,7 @@ fi`)
 						}
 						if scenario == "cancel" {
 							b, err := json.Marshal(p)
-							if err != nil || !strings.Contains(string(b), `"percent":42`) {
+							if err != nil || !strings.Contains(string(b), `"percent":42`) || p.Remaining != "00:00:02" {
 								t.Errorf("running progress: %s (%v)", b, err)
 							}
 							dirs, err := filepath.Glob(filepath.Join(scratch, out+"-*"))
@@ -301,6 +303,83 @@ fi`)
 				if j.Status != "queued" {
 					t.Fatalf("unpublished shutdown job did not retry: %+v", j)
 				}
+			}
+		})
+	}
+}
+
+func TestRemaining(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		frames int64
+		fps    string
+		want   string
+	}{
+		{"estimate rounds up", 58, "30", "00:00:02"},
+		{"exact seconds", 60, "30", "00:00:02"},
+		{"one frame", 1, "30", "00:00:01"},
+		{"over one day does not wrap", 2*86400 + 1, "1", "48:00:01"},
+		{"hundred hours does not wrap", 360000, "1", "100:00:00"},
+		{"missing fps", 58, "", ""},
+		{"malformed fps", 58, "abc", ""},
+		{"fractional fps unsupported", 58, "24000/1001", ""},
+		{"zero fps", 58, "0", ""},
+		{"negative fps", 58, "-30", ""},
+		{"NaN fps", 58, "NaN", ""},
+		{"infinite fps", 58, "+Inf", ""},
+		{"negative infinite fps", 58, "-Inf", ""},
+		{"tiny fps overflows duration", 1, "1e-320", ""},
+		{"duration beyond int64 seconds", math.MaxInt64, "1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := remaining(tc.frames, tc.fps); got != tc.want {
+				t.Fatalf("remaining(%d, %q) = %q, want %q", tc.frames, tc.fps, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestProgressRemainingOmitted(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		total int64
+		fps   string
+		frame string
+	}{
+		{"total frames unknown", 0, "30", "42"},
+		{"frame not reported", 100, "30", ""},
+		{"frame complete", 100, "30", "100"},
+		{"missing fps", 100, "", "42"},
+		{"zero fps", 100, "0", "42"},
+		{"malformed fps", 100, "nope", "42"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := ffprog.Start()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.Close()
+			frame := ""
+			if tc.frame != "" {
+				frame = "frame=" + tc.frame + "\n"
+			}
+			// out_time is written last, so seeing it means fps and frame were parsed.
+			if _, err := io.WriteString(p.Writer, "fps="+tc.fps+"\n"+frame+"out_time=00:00:01.000000\n"); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				if _, tm, _ := p.Values(); tm == "00:00:01.000000" {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("ffprog did not parse progress lines")
+				}
+				time.Sleep(time.Millisecond)
+			}
+			w := &Worker{id: 1, totalFrames: tc.total, progress: p}
+			if got := w.Progress().Remaining; got != "" {
+				t.Fatalf("remaining = %q, want omitted", got)
 			}
 		})
 	}
