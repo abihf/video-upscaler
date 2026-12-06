@@ -70,6 +70,29 @@ a { color: #abc8ff; }
 .pagination { justify-content: center; }
 [role="alert"] { color: #ffbcb1; }
 [role="status"]:not(:empty) { margin-block: .5rem; }
+.toasts {
+  position: fixed;
+  z-index: 10;
+  right: 1rem;
+  bottom: 1rem;
+  display: grid;
+  gap: .5rem;
+  width: min(24rem, calc(100% - 2rem));
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .75rem 1rem;
+  background: #185339;
+  border: 1px solid #398b61;
+  border-radius: .4rem;
+  overflow-wrap: anywhere;
+}
+.toast.error { background: #702f35; border-color: #a85259; }
+.toast button { padding: 0 .35rem; background: transparent; border: 0; font-size: 1.25rem; line-height: 1.25; }
+.toast [role="status"] { margin: 0; }
 section { overflow-wrap: anywhere; }
 
 .file-list {

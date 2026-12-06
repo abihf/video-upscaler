@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { breadcrumbs, directoryFromHash, filesHash, filterFiles, jobStatus, listURL, readDirectory, saveDirectory, viewFromHash } from './dashboard.js';
+import { breadcrumbs, directoryFromPath, filesPath, filterFiles, jobStatus, listURL, readDirectory, saveDirectory, viewFromPath } from './dashboard.js';
 
 test('routes folder paths with special characters', () => {
-  assert.equal(filesHash('Title/Season #1 & 2'), '#files/Title/Season%20%231%20%26%202');
-  assert.equal(directoryFromHash(filesHash('Title/Season #1 & 2')), 'Title/Season #1 & 2');
-  assert.equal(viewFromHash('#files/Title/S1'), 'files');
-  assert.equal(directoryFromHash('#files/'), '.');
-  assert.equal(directoryFromHash('#files', 'Title'), 'Title');
-  assert.equal(directoryFromHash('#files/%invalid'), '.');
+  assert.equal(filesPath('Title/Season #1 & 2'), '/dashboard/files/Title/Season%20%231%20%26%202');
+  assert.equal(directoryFromPath(filesPath('Title/Season #1 & 2')), 'Title/Season #1 & 2');
+  assert.equal(viewFromPath('/dashboard/files/Title/S1'), 'files');
+  assert.equal(directoryFromPath('/dashboard/files/'), '.');
+  assert.equal(directoryFromPath('/dashboard/files', 'Title'), 'Title');
+  assert.equal(directoryFromPath('/dashboard/files/%invalid'), '.');
 });
 
 test('fuzzy filters names in the current folder', () => {
@@ -20,12 +20,12 @@ test('fuzzy filters names in the current folder', () => {
   assert.deepEqual(filterFiles(episodes, 'e02'), [episodes[1]]);
 });
 
-test('chooses a dashboard view from the URL hash', () => {
-  assert.equal(viewFromHash('#files'), 'files');
-  assert.equal(viewFromHash('#history'), 'history');
-  assert.equal(viewFromHash('#queue'), 'queue');
-  assert.equal(viewFromHash('#unknown'), 'queue');
-  assert.equal(viewFromHash(''), 'queue');
+test('chooses a dashboard view from the URL path', () => {
+  assert.equal(viewFromPath('/dashboard/files'), 'files');
+  assert.equal(viewFromPath('/dashboard/history'), 'history');
+  assert.equal(viewFromPath('/dashboard/queue'), 'queue');
+  assert.equal(viewFromPath('/dashboard/unknown'), 'queue');
+  assert.equal(viewFromPath('/dashboard/'), 'queue');
 });
 
 test('remembers the current folder and tolerates unavailable storage', () => {

@@ -1,24 +1,26 @@
 <script>
-  import { api, breadcrumbs, directoryFromHash, filesHash, filterFiles, jobStatus, listURL, readDirectory, request, saveDirectory, viewFromHash } from './dashboard.js';
+  import { api, breadcrumbs, directoryFromPath, filesPath, filterFiles, jobStatus, listURL, readDirectory, request, saveDirectory, viewFromPath } from './dashboard.js';
 
   const views = [['queue', 'Queue'], ['history', 'History'], ['files', 'Files']];
   const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
   const date = (seconds) => formatDate.format(seconds * 1000);
   const iso = (seconds) => new Date(seconds * 1000).toISOString();
   const wholeSeconds = (time) => (time ?? '').replace(/[.,]\d+$/, '');
-  let view = $state(viewFromHash(window.location.hash));
+  let view = $state(viewFromPath(window.location.pathname));
   let page = $state(1);
-  let dir = $state(directoryFromHash(window.location.hash, readDirectory()));
+  let dir = $state(directoryFromPath(window.location.pathname, readDirectory()));
   let search = $state('');
   let filter = $state('');
   let filterTimer;
   let refresh = $state(0);
   let data = $state(null);
   let loadError = $state(null);
+  let showLoadError = $state(false);
   let now = $state(0);
   let pending = $state('');
   let notice = $state('');
   let actionError = $state('');
+  let noticeTimer;
   const crumbs = $derived(breadcrumbs(dir));
   const title = $derived(views.find(([id]) => id === view)[1]);
   const url = $derived(listURL(view, page, dir));
@@ -28,6 +30,7 @@
   const pageSize = 50;
 
   $effect(() => { saveDirectory(undefined, dir); });
+  $effect(() => () => clearTimeout(noticeTimer));
   $effect(() => {
     dir;
     clearTimeout(filterTimer);
@@ -42,17 +45,27 @@
   }
 
   $effect(() => {
-    const onHashChange = () => {
-      const next = viewFromHash(window.location.hash);
-      if (next === 'files') dir = directoryFromHash(window.location.hash, dir);
+    const onPathChange = () => {
+      const next = viewFromPath(window.location.pathname);
+      if (next === 'files') dir = directoryFromPath(window.location.pathname, dir);
       if (view !== next) {
         view = next;
         page = 1;
       }
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    window.addEventListener('popstate', onPathChange);
+    return () => window.removeEventListener('popstate', onPathChange);
   });
+
+  function navigate(event) {
+    const link = event.target.closest('a');
+    if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+        link.target || link.origin !== location.origin || !link.pathname.startsWith('/dashboard/') ||
+        link.pathname.startsWith('/dashboard/api/')) return;
+    event.preventDefault();
+    history.pushState(null, '', link.href);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }
 
   $effect(() => {
     const endpoint = url;
@@ -76,6 +89,7 @@
         }
       } catch (err) {
         if (!controller.signal.aborted) {
+          if (!loadError || loadError.message !== err.message || loadError.status !== err.status) showLoadError = true;
           loadError = err;
           unauthorized = err.status === 401;
         }
@@ -103,11 +117,13 @@
 
   async function act(key, endpoint, options, message) {
     pending = key;
+    clearTimeout(noticeTimer);
     notice = '';
     actionError = '';
     try {
       await request(endpoint, { method: 'POST', ...options });
       notice = message;
+      noticeTimer = setTimeout(() => notice = '', 5000);
     } catch (err) {
       actionError = err.message;
     } finally {
@@ -137,7 +153,7 @@
     <h1>Video Upscaler</h1>
     <nav aria-label="Dashboard">
       {#each views as [id, label] (id)}
-        <a class="nav-link" href={`#${id}`} aria-current={view === id ? 'page' : undefined}>
+        <a class="nav-link" href={`/dashboard/${id}`} onclick={navigate} aria-current={view === id ? 'page' : undefined}>
           {label}
         </a>
       {/each}
@@ -161,7 +177,7 @@
               {#if i === crumbs.length - 1}
                 <span aria-current="location">{crumb.name}</span>
               {:else}
-                <a href={filesHash(crumb.path)}>{crumb.name}</a>
+                <a href={filesPath(crumb.path)} onclick={navigate}>{crumb.name}</a>
               {/if}
             </li>
           {/each}
@@ -169,18 +185,6 @@
       </nav>
     {/if}
 
-    <div role="status">{notice}</div>
-    {#if actionError}<p role="alert">{actionError}</p>{/if}
-    {#if loadError}
-      <p role="alert">
-        {#if loadError.status === 401}
-          <a href={url} target="_blank" rel="noopener noreferrer">Sign in (opens a new tab)</a>,
-          then return here and refresh.
-        {:else}
-          Could not load {title.toLowerCase()}: {loadError.message}
-        {/if}
-      </p>
-    {/if}
     {#if !current && loading}<p role="status">Loading {title.toLowerCase()}…</p>{/if}
 
     {#if current && loadError?.status !== 401}
@@ -189,7 +193,7 @@
           {#each filterFiles(current.files ?? [], filter) as entry (entry.path)}
             <li class="file-row">
               {#if entry.dir}
-                <a class="folder-link" href={filesHash(entry.path)}>
+                <a class="folder-link" href={filesPath(entry.path)} onclick={navigate}>
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
                     <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
                   </svg>
@@ -219,7 +223,7 @@
             {@const folder = job.input.substring(0, job.input.lastIndexOf('/'))}
             <li class="row">
               <div class="job">
-                <strong>{#if folder}<a href={filesHash(folder)}>{folder}</a>{job.input.slice(folder.length)}{:else}{job.input}{/if}</strong>
+                <strong>{#if folder}<a href={filesPath(folder)} onclick={navigate}>{folder}</a>{job.input.slice(folder.length)}{:else}{job.input}{/if}</strong>
                 <div class="meta">
                   <span class="badge" data-status={job.status}>{jobStatus(job, now)}{job.status === 'running' && current.progress?.id === job.id && current.progress.percent != null ? ` · ${current.progress.percent}%` : ''}</span>
                   <span>#{job.id} · Attempt {job.attempt}</span>
@@ -271,3 +275,31 @@
     {/if}
   </section>
 </main>
+
+<div class="toasts">
+  {#if notice}
+    <div class="toast">
+      <span role="status">{notice}</span>
+      <button type="button" aria-label="Dismiss notification" onclick={() => notice = ''}>×</button>
+    </div>
+  {/if}
+  {#if actionError}
+    <div class="toast error">
+      <span role="alert">{actionError}</span>
+      <button type="button" aria-label="Dismiss error" onclick={() => actionError = ''}>×</button>
+    </div>
+  {/if}
+  {#if loadError && showLoadError}
+    <div class="toast error">
+      <span role="alert">
+        {#if loadError.status === 401}
+          <a href={url} target="_blank" rel="noopener noreferrer">Sign in (opens a new tab)</a>,
+          then return here and refresh.
+        {:else}
+          Could not load {title.toLowerCase()}: {loadError.message}
+        {/if}
+      </span>
+      <button type="button" aria-label="Dismiss loading error" onclick={() => showLoadError = false}>×</button>
+    </div>
+  {/if}
+</div>

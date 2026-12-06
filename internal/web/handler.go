@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/abihf/video-upscaler/internal/media"
@@ -93,6 +95,20 @@ func newHandler(store *queue.Store, lib *media.Library, w *worker.Worker, passwo
 		mux.HandleFunc("POST /api/v1/webhooks/sonarr", bearer(s.sonarrWebhook))
 	}
 	if assets != nil {
+		mux.Handle("GET /{$}", basic(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/dashboard/queue", http.StatusFound)
+		})))
+		index := basic(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			content, err := fs.ReadFile(assets, "index.html")
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(content))
+		}))
+		for _, path := range []string{"GET /dashboard/{$}", "GET /dashboard/queue", "GET /dashboard/history", "GET /dashboard/files", "GET /dashboard/files/{path...}"} {
+			mux.Handle(path, index)
+		}
 		mux.Handle("/", basic(http.FileServerFS(assets)))
 	}
 	return mux

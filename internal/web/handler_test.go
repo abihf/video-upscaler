@@ -9,11 +9,49 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/abihf/video-upscaler/internal/media"
 	"github.com/abihf/video-upscaler/internal/queue"
 	"github.com/abihf/video-upscaler/internal/worker"
 )
+
+func TestDashboardRoutes(t *testing.T) {
+	assets := fstest.MapFS{
+		"index.html":    {Data: []byte("<html>dashboard</html>")},
+		"assets/app.js": {Data: []byte("app")},
+	}
+	h := newHandler(nil, nil, nil, "password", "api-key", assets, false)
+	for _, tc := range []struct {
+		path string
+		auth bool
+		code int
+		body string
+	}{
+		{"/", true, 302, ""},
+		{"/", false, 401, ""},
+		{"/dashboard/", true, 200, "dashboard"},
+		{"/dashboard/history", true, 200, "dashboard"},
+		{"/dashboard/files/Title/Season%20%231", true, 200, "dashboard"},
+		{"/dashboard/files/Title/S1", false, 401, ""},
+		{"/assets/app.js", true, 200, "app"},
+		{"/dashboard/api/not-found", true, 404, ""},
+		{"/dashboard/not-found", true, 404, ""},
+	} {
+		r := httptest.NewRequest("GET", tc.path, nil)
+		if tc.auth {
+			r.SetBasicAuth("admin", "password")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.body) {
+			t.Errorf("%s: got %d %q, want %d containing %q", tc.path, w.Code, w.Body.String(), tc.code, tc.body)
+		}
+		if tc.path == "/" && tc.auth && w.Header().Get("Location") != "/dashboard/queue" {
+			t.Errorf("root redirect: got %q", w.Header().Get("Location"))
+		}
+	}
+}
 
 func TestDevDashboardWithoutCredentials(t *testing.T) {
 	lib, err := media.Open(t.TempDir())
