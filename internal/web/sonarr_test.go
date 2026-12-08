@@ -70,6 +70,25 @@ func TestSonarrWebhook(t *testing.T) {
 		send(t, h, "api-key", `{"eventType":"Grab"}`, 204)
 		send(t, h, "api-key", `{"eventType":"Download","episodeFiles":[]}`, 204)
 	})
+	t.Run("custom API key header", func(t *testing.T) {
+		for _, tc := range []struct {
+			path string
+			key  string
+			want int
+		}{
+			{route, "api-key", http.StatusNoContent},
+			{route, "wrong", http.StatusUnauthorized},
+			{"/api/v1/jobs", "api-key", http.StatusUnauthorized},
+		} {
+			r := httptest.NewRequest("POST", tc.path, strings.NewReader(`{"eventType":"Test"}`))
+			r.Header.Set("x-api-key", tc.key)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != tc.want {
+				t.Errorf("%s: got %d, want %d: %s", tc.path, w.Code, tc.want, w.Body)
+			}
+		}
+	})
 	t.Run("invalid data", func(t *testing.T) {
 		for _, bad := range []string{
 			`{`, `null`, body + `{}`, body + "\xff", body + strings.Repeat(" ", 65536),

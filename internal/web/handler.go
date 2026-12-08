@@ -80,10 +80,11 @@ func newHandler(store *queue.Store, lib *media.Library, w *worker.Worker, passwo
 	mux := http.NewServeMux()
 	mux.Handle("/dashboard/api/", basic(http.NewCrossOriginProtection().Handler(dashboard)))
 	if strings.TrimSpace(apiKey) != "" {
-		bearer := func(next http.HandlerFunc) http.HandlerFunc {
+		requireAPIKey := func(next http.HandlerFunc, allowAPIKeyHeader bool) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) {
 				scheme, key, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-				if !ok || !strings.EqualFold(scheme, "Bearer") || !equalDigest(key, keyDigest) {
+				validBearer := ok && strings.EqualFold(scheme, "Bearer") && equalDigest(key, keyDigest)
+				if !validBearer && !(allowAPIKeyHeader && equalDigest(r.Header.Get("X-API-Key"), keyDigest)) {
 					w.Header().Set("WWW-Authenticate", "Bearer")
 					failure(w, 401, "authentication required")
 					return
@@ -91,8 +92,8 @@ func newHandler(store *queue.Store, lib *media.Library, w *worker.Worker, passwo
 				next(w, r)
 			}
 		}
-		mux.HandleFunc("POST /api/v1/jobs", bearer(s.enqueue))
-		mux.HandleFunc("POST /api/v1/webhooks/sonarr", bearer(s.sonarrWebhook))
+		mux.HandleFunc("POST /api/v1/jobs", requireAPIKey(s.enqueue, false))
+		mux.HandleFunc("POST /api/v1/webhooks/sonarr", requireAPIKey(s.sonarrWebhook, true))
 	}
 	if assets != nil {
 		mux.Handle("GET /{$}", basic(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

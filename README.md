@@ -85,7 +85,7 @@ Automation can `POST /api/v1/jobs` with `Authorization: Bearer …` and JSON suc
 In Sonarr, add a **Webhook** under **Settings → Connect**:
 
 - Set the method to **POST** and the URL to `https://<upscaler-host>/api/v1/webhooks/sonarr`.
-- Add the custom header `Authorization: Bearer <UPSCALER_API_KEY>` using the upscaler's key. Leave the username and password blank.
+- Add a custom header named `X-API-Key` with your `UPSCALER_API_KEY` as its value. Leave the username and password blank.
 - Enable **On Import** and **On Upgrade**. Leave **On Import Complete** disabled. The **Test** button checks the connection without adding a job.
 
 Sonarr and the upscaler must see imported files at the same absolute path under `UPSCALER_MEDIA_ROOT`. For example, `touch '/media/data/shows/My Show/.upscale'` opts in that show and its season folders. A marker at the media root opts in the whole library.
