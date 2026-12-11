@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node --test src/dashboard.test.js"
+    "test": "node --conditions=browser --test src/dashboard.test.js src/dashboard-loader.test.js"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^6.2.4",
